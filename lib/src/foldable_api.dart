@@ -5,6 +5,7 @@ import 'model/foldable_data.dart';
 import 'model/hinge_status.dart';
 import 'platform/foldable_method_channel.dart';
 import 'platform/foldable_platform.dart';
+import 'platform/foldable_web_platform.dart';
 
 /// The entry point for reading fold state outside the widget tree.
 ///
@@ -64,8 +65,13 @@ abstract final class Foldable {
   @visibleForTesting
   static void debugReset() {
     final FoldablePlatform platform = FoldablePlatform.instance;
-    if (platform is MethodChannelFoldable) {
-      platform.debugReset();
+    switch (platform) {
+      case MethodChannelFoldable():
+        platform.debugReset();
+      case WebFoldable():
+        platform.debugReset();
+      default:
+        break;
     }
   }
 }

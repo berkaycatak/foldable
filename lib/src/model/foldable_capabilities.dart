@@ -2,12 +2,15 @@ import 'package:flutter/foundation.dart';
 
 /// How much foldable support is actually available on the running device.
 enum FoldableSupportLevel {
-  /// Not iOS, an iOS version without the hinge APIs, or the symbols were not
-  /// found at runtime.
+  /// Neither iOS nor the web, an iOS version without the hinge APIs, the
+  /// symbols were not found at runtime, or a browser with neither the Viewport
+  /// Segments nor the Device Posture API.
   unsupported('unsupported'),
 
   /// The hinge APIs exist, but this device has no hinge. Apple reports
   /// `context.hinge == nil`.
+  ///
+  /// On the web, the browser has the APIs but has not reported a fold yet.
   availableNoHinge('availableNoHinge'),
 
   /// The hinge APIs exist and this device has a hinge.
@@ -59,6 +62,10 @@ class FoldableCapabilities {
     strategy: 'none',
   );
 
+  /// The [strategy] reported on the web, where the fold comes from the
+  /// Viewport Segments and Device Posture APIs.
+  static const String viewportSegmentsStrategy = 'viewportSegments';
+
   /// Overall support level.
   final FoldableSupportLevel supportLevel;
 
@@ -69,9 +76,13 @@ class FoldableCapabilities {
   ///
   /// Tracked separately from [regionApiPresent] because the two APIs may ship
   /// in different iOS releases; a single flag would lose that distinction.
+  ///
+  /// On the web, whether `navigator.devicePosture` exists.
   final bool hingeApiPresent;
 
   /// Whether the reserved-region selector was found on `UIView`.
+  ///
+  /// On the web, whether `window.viewport.segments` exists.
   final bool regionApiPresent;
 
   /// Whether the angle unit conversion has been confirmed against real

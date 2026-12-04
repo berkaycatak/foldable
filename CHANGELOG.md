@@ -1,3 +1,12 @@
+## Unreleased
+
+- **Added:** web support. The fold is read from the Viewport Segments and
+  Device Posture APIs, and `DisplayFeatureBridgeMode.full` publishes it to
+  `MediaQuery.displayFeatures`, which Flutter web never fills. The hinge angle
+  is not available on the web. See the README's *Web* section.
+- `DisplayFeatureBridge.build` takes `allowZeroWidthDivisions`, set for the
+  web, where a fold in a flexible screen is reported with no gap.
+
 ## 1.0.5
 
 - **Fixed:** `FoldableProvider` subscribed to the event stream only when the

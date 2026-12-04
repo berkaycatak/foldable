@@ -5,7 +5,8 @@ import 'foldable_method_channel.dart';
 
 /// The interface every platform implementation of `foldable` conforms to.
 ///
-/// Exists even though only iOS is implemented today: it lets the widget and
+/// Implemented for iOS over platform channels and for the web over the
+/// Viewport Segments and Device Posture APIs. It also lets the widget and
 /// bridge layers be driven by a fake in tests, without touching a channel.
 abstract class FoldablePlatform extends PlatformInterface {
   /// Constructs a platform implementation.

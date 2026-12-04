@@ -67,7 +67,9 @@ if (await Foldable.isFoldable) {
 
 On any device that is not an iPhone Duo, `isFoldable` is `false` and every
 stream completes without emitting, so a `StreamBuilder` lands on
-`ConnectionState.done` rather than waiting forever.
+`ConnectionState.done` rather than waiting forever. The web is the exception:
+a browser cannot tell that there is no fold, so the streams stay open. See
+[Web](#web).
 
 Inside the widget tree, wrap once and read anywhere below:
 
@@ -166,7 +168,9 @@ split your layout by accident:
 
 - A zero-width region is never published. Combined with `postureHalfOpened` it
   would still satisfy `avoidBounds` and split the screen with *no visible
-  fold*.
+  fold*. The one exception is the web, where the browser reports a fold in a
+  flexible screen with no gap: there a zero-width fold is real, and `full`
+  publishes it, as Flutter does for the same fold on Android.
 - Inactive regions are never published.
 - A fold is only published while the hinge reads `partiallyOpen`. The region's
   `isActive` flag lags the hinge, and right after the device is laid flat it
@@ -255,6 +259,40 @@ final dump = await Foldable.debugDumpNativeApi();
 
 The example app shows it on an **API dump** screen.
 
+## Web
+
+On the web the fold comes from two browser APIs: the
+[Viewport Segments API](https://www.w3.org/TR/viewport-segments/)
+(`window.viewport.segments`) and the
+[Device Posture API](https://www.w3.org/TR/device-posture/)
+(`navigator.devicePosture`). Flutter web never fills
+`MediaQuery.displayFeatures`, so with `bridgeMode: full` this package publishes
+the fold there too.
+
+- Two segments side by side or stacked become a `.division` region between
+  them. A fold in a flexible screen is reported with no gap, so the division
+  is zero wide.
+- The posture `folded` reads as `partiallyOpen`, `continuous` as `fullyOpen`.
+  Without the Device Posture API, a split viewport reads as `partiallyOpen`.
+  There is no `closed` on the web.
+- The hinge angle is not exposed to the web, so `angleDegrees` is always
+  `null` and `hingeAngleStream` never emits.
+- A browser cannot tell a foldable lying flat from a laptop, so `isFoldable`
+  turns `true` at the first fold the browser reports and stays `true`. Until
+  then `supportLevel` is `availableNoHinge`, and the event stream stays open
+  while either API exists. Without both, it is `unsupported`.
+- Segments are in CSS pixels, which match Flutter's logical pixels when the
+  Flutter view fills the window.
+- Each change is read again 250 ms later: Safari can announce a posture change
+  before it updates the segments.
+
+Measured in Safari 27.1 on the iPhone Duo simulator, where both APIs sit behind
+Safari feature flags (*Device Posture API* and *Viewport Segments API*): the
+book pose gives two segments side by side split at 476 of 951pt with no gap,
+tabletop gives two stacked segments, and flat and closed give one segment.
+Chrome on Android foldables implements the same specifications but has not been
+tested with this package.
+
 ## Verified against the iPhone Duo simulator
 
 Everything below was read off the iOS 27.1 SDK headers and then confirmed on
@@ -289,7 +327,7 @@ show is how that transition behaves on real hardware.
 
 ## Scope
 
-iOS only in 0.1, because that is where the gap is. On every other platform
+iOS and the web, because that is where the gap is. On every other platform
 `isFoldable` is `false` and the streams are empty, so the package is harmless
 in a cross-platform app. Android foldables already get display features from
 Flutter itself, and reading them needs no plugin.

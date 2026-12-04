@@ -30,7 +30,8 @@ enum DisplayFeatureBridgeMode {
   /// keep their full width and merely avoid the camera.
   cutoutsOnly,
 
-  /// Occlusions plus active, non-zero-width fold divisions.
+  /// Occlusions plus active, non-zero-width fold divisions. On the web the
+  /// fold is published even when the browser reports it zero wide.
   ///
   /// This deliberately engages Flutter's sub-screen splitting. Dialogs and
   /// sheets being confined to roughly one half of the inner display is the
@@ -51,7 +52,11 @@ abstract final class DisplayFeatureBridge {
   /// * **R1**: a region whose shortest side is zero is never published.
   ///   Combined with `postureHalfOpened` such a feature would still satisfy
   ///   `DisplayFeatureSubScreen.avoidBounds`, splitting the screen in two with
-  ///   no visible fold.
+  ///   no visible fold. The exception is a division when
+  ///   [allowZeroWidthDivisions] is set: the web reports a fold in a flexible
+  ///   screen as two viewport segments with no gap, so a zero-width division
+  ///   there is a real fold, and splitting at it is what Flutter does for the
+  ///   same fold on Android.
   /// * **R2**: inactive regions are never published.
   /// * **R5**: a division is only published while the hinge reads
   ///   [HingeStatus.partiallyOpen]. The region's `isActive` flag lags the
@@ -65,6 +70,7 @@ abstract final class DisplayFeatureBridge {
     required DisplayFeatureBridgeMode mode,
     required List<ReservedRegion> regions,
     required HingeStatus status,
+    bool allowZeroWidthDivisions = false,
   }) {
     if (mode == DisplayFeatureBridgeMode.none) {
       return const <DisplayFeature>[];
@@ -98,7 +104,9 @@ abstract final class DisplayFeatureBridge {
       for (final ReservedRegion region in regions) {
         if (region.kind != ReservedRegionKind.division) continue;
         if (!region.isActive) continue; // R2
-        if (region.bounds.shortestSide <= 0) continue; // R1
+        if (region.bounds.shortestSide <= 0 && !allowZeroWidthDivisions) {
+          continue; // R1
+        }
         out.add(
           DisplayFeature(
             bounds: region.bounds,
@@ -111,7 +119,7 @@ abstract final class DisplayFeatureBridge {
       }
     }
 
-    assert(_debugNoSilentSplit(out));
+    assert(allowZeroWidthDivisions || _debugNoSilentSplit(out));
     return List<DisplayFeature>.unmodifiable(out);
   }
 
