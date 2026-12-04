@@ -30,7 +30,9 @@ enum DisplayFeatureBridgeMode {
   /// keep their full width and merely avoid the camera.
   cutoutsOnly,
 
-  /// Occlusions plus active, non-zero-width fold divisions.
+  /// Occlusions plus active, non-zero-width fold divisions. Zero-width
+  /// divisions too when [DisplayFeatureBridge.build] is called with
+  /// `allowZeroWidthDivisions`, which `FoldableProvider` sets on the web.
   ///
   /// This deliberately engages Flutter's sub-screen splitting. Dialogs and
   /// sheets being confined to roughly one half of the inner display is the
@@ -51,7 +53,9 @@ abstract final class DisplayFeatureBridge {
   /// * **R1**: a region whose shortest side is zero is never published.
   ///   Combined with `postureHalfOpened` such a feature would still satisfy
   ///   `DisplayFeatureSubScreen.avoidBounds`, splitting the screen in two with
-  ///   no visible fold.
+  ///   no visible fold. With [allowZeroWidthDivisions], a zero-width division
+  ///   is published: the web reports a fold in a flexible screen as two
+  ///   viewport segments with no gap.
   /// * **R2**: inactive regions are never published.
   /// * **R5**: a division is only published while the hinge reads
   ///   [HingeStatus.partiallyOpen]. The region's `isActive` flag lags the
@@ -65,6 +69,7 @@ abstract final class DisplayFeatureBridge {
     required DisplayFeatureBridgeMode mode,
     required List<ReservedRegion> regions,
     required HingeStatus status,
+    bool allowZeroWidthDivisions = false,
   }) {
     if (mode == DisplayFeatureBridgeMode.none) {
       return const <DisplayFeature>[];
@@ -98,7 +103,9 @@ abstract final class DisplayFeatureBridge {
       for (final ReservedRegion region in regions) {
         if (region.kind != ReservedRegionKind.division) continue;
         if (!region.isActive) continue; // R2
-        if (region.bounds.shortestSide <= 0) continue; // R1
+        if (region.bounds.shortestSide <= 0 && !allowZeroWidthDivisions) {
+          continue; // R1
+        }
         out.add(
           DisplayFeature(
             bounds: region.bounds,
@@ -111,7 +118,9 @@ abstract final class DisplayFeatureBridge {
       }
     }
 
-    assert(_debugNoSilentSplit(out));
+    assert(
+      _debugNoSilentSplit(out, allowZeroWidthFolds: allowZeroWidthDivisions),
+    );
     return List<DisplayFeature>.unmodifiable(out);
   }
 
@@ -130,8 +139,17 @@ abstract final class DisplayFeatureBridge {
   /// Re-implements `DisplayFeatureSubScreen.avoidBounds`' predicate locally and
   /// throws if this package ever produces a zero-area feature that would
   /// nonetheless split the screen.
-  static bool _debugNoSilentSplit(List<DisplayFeature> features) {
+  ///
+  /// With [allowZeroWidthFolds], zero-width folds are let through; cutouts are
+  /// still checked.
+  static bool _debugNoSilentSplit(
+    List<DisplayFeature> features, {
+    bool allowZeroWidthFolds = false,
+  }) {
     for (final DisplayFeature feature in features) {
+      if (allowZeroWidthFolds && feature.type == DisplayFeatureType.fold) {
+        continue;
+      }
       final bool wouldSplit =
           feature.bounds.shortestSide > 0 ||
           feature.state == DisplayFeatureState.postureHalfOpened;

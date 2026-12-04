@@ -1,3 +1,11 @@
+## Unreleased
+
+- **Added:** web support, read from the Viewport Segments and Device Posture
+  APIs; see the README's *Web* section.
+- **Added:** `DisplayFeatureBridge.build` takes `allowZeroWidthDivisions`.
+- **Fixed:** a listener added while `Foldable.changes` was being cancelled
+  kept its platform subscription after it stopped listening.
+
 ## 1.0.5
 
 - **Fixed:** `FoldableProvider` subscribed to the event stream only when the

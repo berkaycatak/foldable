@@ -5,6 +5,7 @@ import 'model/foldable_data.dart';
 import 'model/hinge_status.dart';
 import 'platform/foldable_method_channel.dart';
 import 'platform/foldable_platform.dart';
+import 'platform/foldable_web_platform.dart';
 
 /// The entry point for reading fold state outside the widget tree.
 ///
@@ -13,7 +14,9 @@ import 'platform/foldable_platform.dart';
 abstract final class Foldable {
   /// Whether this device physically has a hinge.
   ///
-  /// Returns `false` on every other platform and never throws.
+  /// On the web, whether the browser has reported a fold since the page
+  /// loaded. Returns `false` on platforms other than iOS and the web, and
+  /// never throws.
   static Future<bool> get isFoldable async =>
       (await FoldablePlatform.instance.getSnapshot()).isFoldable;
 
@@ -34,16 +37,20 @@ abstract final class Foldable {
 
   /// The continuous hinge angle in **degrees**: 0° closed, 180° flat.
   ///
-  /// On a device without a hinge this completes without emitting, so a
-  /// `StreamBuilder` lands on [ConnectionState.done] rather than waiting
-  /// forever.
+  /// On a device without a hinge, and on the web, where the angle is not
+  /// available, this completes without emitting, so a `StreamBuilder` lands
+  /// on [ConnectionState.done] rather than waiting forever.
   ///
   /// Apple's guidance is to drive effects and interactions from the raw angle,
   /// not layout. Use [changes] or `FoldAwareBuilder` for layout decisions.
-  static Stream<double> get hingeAngleStream => FoldablePlatform.instance.events
-      .map((FoldableData d) => d.angleDegrees)
-      .where((double? a) => a != null)
-      .cast<double>();
+  static Stream<double> get hingeAngleStream {
+    final FoldablePlatform platform = FoldablePlatform.instance;
+    if (platform is WebFoldable) return const Stream<double>.empty();
+    return platform.events
+        .map((FoldableData d) => d.angleDegrees)
+        .where((double? a) => a != null)
+        .cast<double>();
+  }
 
   /// Fold posture changes, emitted only when the posture actually changes.
   static Stream<HingeStatus> get hingeStatusStream => FoldablePlatform
@@ -64,8 +71,13 @@ abstract final class Foldable {
   @visibleForTesting
   static void debugReset() {
     final FoldablePlatform platform = FoldablePlatform.instance;
-    if (platform is MethodChannelFoldable) {
-      platform.debugReset();
+    switch (platform) {
+      case MethodChannelFoldable():
+        platform.debugReset();
+      case WebFoldable():
+        platform.debugReset();
+      default:
+        break;
     }
   }
 }

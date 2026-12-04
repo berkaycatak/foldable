@@ -6,11 +6,13 @@
 /// Flutter does not populate `MediaQuery.displayFeatures` on iOS. `dart:ui`
 /// states outright that display features are "populated only on Android", so
 /// none of this information reaches a Flutter app on its own. This package
-/// bridges it over a platform channel.
+/// bridges it over a platform channel on iOS, and reads it from the Viewport
+/// Segments and Device Posture APIs on the web.
 ///
 /// The package is safe to depend on unconditionally: it compiles against
 /// iOS 13 and older SDKs, and on any device without a hinge it reports
-/// `isFoldable: false` with an empty stream.
+/// `isFoldable: false` with an empty stream. On the web the stream stays open
+/// while either browser API exists.
 ///
 /// ```dart
 /// // Outside the widget tree

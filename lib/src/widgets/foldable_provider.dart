@@ -145,6 +145,9 @@ class _FoldableProviderState extends State<FoldableProvider> {
       mode: _effectiveBridgeMode,
       regions: next.regions,
       status: next.status,
+      allowZeroWidthDivisions:
+          next.capabilities.strategy ==
+          FoldableCapabilities.viewportSegmentsStrategy,
     );
 
     setState(() {
