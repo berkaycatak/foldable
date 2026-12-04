@@ -28,23 +28,29 @@ class BrowserFoldSource implements WebFoldSource {
     '(vertical-viewport-segments: 2)',
   ];
 
+  /// Treats anything that is not shaped like the specified APIs, such as a
+  /// page global named `viewport`, as the API being absent.
   @override
   WebFoldReading read() {
-    final _Viewport? viewport = _viewport;
-    final JSArray<web.DOMRect>? segments = viewport?.segments;
-    final _DevicePosture? posture = _devicePosture;
+    final JSArray<JSAny?>? segments = _segments;
+    final web.EventTarget? posture = _devicePosture;
+    final JSAny? type = posture?.getProperty<JSAny?>('type'.toJS);
 
     return WebFoldReading(
-      hasViewportSegments: viewport != null && viewport.has('segments'),
+      hasViewportSegments: segments != null,
       hasDevicePosture: posture != null,
       segments: <Rect>[
         if (segments != null)
-          for (final web.DOMRect s in segments.toDart)
-            Rect.fromLTWH(s.left, s.top, s.width, s.height),
+          for (final JSAny? segment in segments.toDart)
+            if (segment.isA<web.DOMRectReadOnly>())
+              _rect(segment as web.DOMRectReadOnly),
       ],
-      posture: posture?.type,
+      posture: type.isA<JSString>() ? (type as JSString).toDart : null,
     );
   }
+
+  static Rect _rect(web.DOMRectReadOnly r) =>
+      Rect.fromLTWH(r.left, r.top, r.width, r.height);
 
   @override
   Stream<void> get changes {
@@ -53,7 +59,7 @@ class BrowserFoldSource implements WebFoldSource {
     final List<web.MediaQueryList> queries = <web.MediaQueryList>[
       for (final String query in _segmentQueries) web.window.matchMedia(query),
     ];
-    final _DevicePosture? posture = _devicePosture;
+    final web.EventTarget? posture = _devicePosture;
 
     controller = StreamController<void>(
       onListen: () {
@@ -75,20 +81,25 @@ class BrowserFoldSource implements WebFoldSource {
     return controller.stream;
   }
 
-  static _Viewport? get _viewport =>
-      web.window.getProperty<JSObject?>('viewport'.toJS) as _Viewport?;
+  /// `window.viewport.segments`, or `null` when it is not an array. It is
+  /// `null` when the browser has no Viewport Segments API, and may be `null`
+  /// inside an iframe.
+  static JSArray<JSAny?>? get _segments {
+    final JSAny? viewport = web.window.getProperty<JSAny?>('viewport'.toJS);
+    if (!viewport.isA<JSObject>()) return null;
+    final JSAny? segments = (viewport as JSObject).getProperty<JSAny?>(
+      'segments'.toJS,
+    );
+    if (!segments.isA<JSArray>()) return null;
+    return segments as JSArray<JSAny?>;
+  }
 
-  static _DevicePosture? get _devicePosture =>
-      web.window.navigator.getProperty<JSObject?>('devicePosture'.toJS)
-          as _DevicePosture?;
-}
-
-/// The `window.viewport` object of the Viewport Segments API.
-extension type _Viewport(JSObject _) implements JSObject {
-  external JSArray<web.DOMRect>? get segments;
-}
-
-/// The `navigator.devicePosture` object of the Device Posture API.
-extension type _DevicePosture(JSObject _) implements web.EventTarget {
-  external String get type;
+  /// `navigator.devicePosture`, or `null` when it is not an event target.
+  static web.EventTarget? get _devicePosture {
+    final JSAny? posture = web.window.navigator.getProperty<JSAny?>(
+      'devicePosture'.toJS,
+    );
+    if (!posture.isA<web.EventTarget>()) return null;
+    return posture as web.EventTarget;
+  }
 }

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:ui' show DisplayFeature, DisplayFeatureState, DisplayFeatureType;
 
 import 'package:fake_async/fake_async.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:foldable/foldable.dart';
@@ -36,24 +37,50 @@ WebFoldReading reading({
   posture: posture,
 );
 
+/// A browser that reports [current], with one listener set per [changes]
+/// subscription, as the real source has.
 class FakeFoldSource implements WebFoldSource {
   FakeFoldSource(this.current);
 
   WebFoldReading current;
-  final StreamController<void> _changes = StreamController<void>.broadcast();
+  Object? throwOnRead;
+  final List<StreamController<void>> _active = <StreamController<void>>[];
+  int listens = 0;
+  int cancels = 0;
 
-  bool get hasListener => _changes.hasListener;
+  /// How many sets of browser listeners are attached.
+  int get attached => _active.length;
+
+  bool get hasListener => attached > 0;
 
   void change([WebFoldReading? next]) {
     if (next != null) current = next;
-    _changes.add(null);
+    for (final StreamController<void> controller in _active) {
+      controller.add(null);
+    }
   }
 
   @override
-  WebFoldReading read() => current;
+  WebFoldReading read() {
+    if (throwOnRead != null) throw throwOnRead!;
+    return current;
+  }
 
   @override
-  Stream<void> get changes => _changes.stream;
+  Stream<void> get changes {
+    late final StreamController<void> controller;
+    controller = StreamController<void>(
+      onListen: () {
+        listens++;
+        _active.add(controller);
+      },
+      onCancel: () {
+        cancels++;
+        _active.remove(controller);
+      },
+    );
+    return controller.stream;
+  }
 }
 
 void main() {
@@ -288,7 +315,140 @@ void main() {
         sub.cancel();
         async.flushMicrotasks();
         expect(source.hasListener, isFalse);
+        expect(async.pendingTimers, isEmpty);
       });
+    });
+
+    test(
+      'listening again during a cancel keeps one set of listeners',
+      () async {
+        // Real async: under fakeAsync, an await on a completed cancel future
+        // resumes outside the fake zone and the leak goes unseen.
+        final FakeFoldSource source = FakeFoldSource(reading());
+        final WebFoldable platform = WebFoldable(source);
+
+        final StreamSubscription<FoldableData> first = platform.events.listen(
+          (_) {},
+        );
+        await pumpEventQueue();
+        unawaited(first.cancel());
+        // A new provider subscribes before the cancel has finished.
+        final StreamSubscription<FoldableData> second = platform.events.listen(
+          (_) {},
+        );
+        await pumpEventQueue();
+        expect(source.attached, 1);
+
+        await second.cancel();
+        await pumpEventQueue();
+        expect(source.attached, 0);
+        expect(source.listens, source.cancels);
+      },
+    );
+
+    test('folding upgrades the support level and unfolding keeps it', () {
+      fakeAsync((FakeAsync async) {
+        final FakeFoldSource source = FakeFoldSource(reading());
+        final WebFoldable platform = WebFoldable(source);
+        final List<FoldableData> seen = <FoldableData>[];
+        bool done = false;
+        platform.events.listen(seen.add, onDone: () => done = true);
+        async.flushMicrotasks();
+
+        source.change(reading(segments: kBook, posture: 'folded'));
+        async.flushMicrotasks();
+        source.change(reading());
+        async.elapse(WebFoldable.defaultSettleDelay);
+
+        expect(
+          seen.map((FoldableData d) => d.capabilities.supportLevel),
+          <FoldableSupportLevel>[
+            FoldableSupportLevel.availableNoHinge,
+            FoldableSupportLevel.available,
+            FoldableSupportLevel.available,
+          ],
+        );
+        expect(seen.last.isFoldable, isTrue);
+        expect(seen.last.status, HingeStatus.fullyOpen);
+        expect(done, isFalse);
+      });
+    });
+
+    test('a further change restarts the settle delay', () {
+      fakeAsync((FakeAsync async) {
+        final FakeFoldSource source = FakeFoldSource(reading());
+        final WebFoldable platform = WebFoldable(source);
+        final List<FoldableData> seen = <FoldableData>[];
+        platform.events.listen(seen.add);
+        async.flushMicrotasks();
+
+        source.change();
+        async.elapse(const Duration(milliseconds: 200));
+        source.change();
+        async.flushMicrotasks();
+        source.current = reading(segments: kBook, posture: 'folded');
+        async.elapse(const Duration(milliseconds: 200));
+        expect(seen, hasLength(1));
+
+        async.elapse(const Duration(milliseconds: 50));
+        expect(seen, hasLength(2));
+      });
+    });
+
+    group('when reading the browser throws', () {
+      late List<FlutterErrorDetails> errors;
+      late FlutterExceptionHandler? previous;
+
+      setUp(() {
+        errors = <FlutterErrorDetails>[];
+        previous = FlutterError.onError;
+        FlutterError.onError = errors.add;
+      });
+      tearDown(() => FlutterError.onError = previous);
+
+      test('getSnapshot reports unsupported', () async {
+        final FakeFoldSource source = FakeFoldSource(reading())
+          ..throwOnRead = StateError('viewport is a string');
+
+        expect(
+          await WebFoldable(source).getSnapshot(),
+          FoldableData.unsupported,
+        );
+        expect(errors, hasLength(1));
+      });
+
+      test('events closes without emitting', () async {
+        final FakeFoldSource source = FakeFoldSource(reading())
+          ..throwOnRead = StateError('viewport is a string');
+
+        expect(await WebFoldable(source).events.toList(), isEmpty);
+      });
+
+      test('a failed re-read keeps the last state', () {
+        fakeAsync((FakeAsync async) {
+          final FakeFoldSource source = FakeFoldSource(reading());
+          final List<FoldableData> seen = <FoldableData>[];
+          WebFoldable(source).events.listen(seen.add);
+          async.flushMicrotasks();
+
+          source.throwOnRead = StateError('segments is not an array');
+          source.change();
+          async.elapse(WebFoldable.defaultSettleDelay);
+
+          expect(seen, hasLength(1));
+          expect(errors, hasLength(2));
+        });
+      });
+    });
+
+    test('hingeAngleStream completes without emitting', () async {
+      final FoldablePlatform previous = FoldablePlatform.instance;
+      addTearDown(() => FoldablePlatform.instance = previous);
+      FoldablePlatform.instance = WebFoldable(
+        FakeFoldSource(reading(segments: kBook, posture: 'folded')),
+      );
+
+      expect(await Foldable.hingeAngleStream.toList(), isEmpty);
     });
 
     test('a change is read again once the browser settles', () {
@@ -400,6 +560,46 @@ void main() {
         isEmpty,
       );
     });
+  });
+
+  testWidgets('outside the web a zero-width division stays unpublished', (
+    WidgetTester tester,
+  ) async {
+    final FoldableData native =
+        WebFoldable.decode(reading(segments: kBook, posture: 'folded'))
+            .copyWith(
+              capabilities: const FoldableCapabilities(
+                supportLevel: FoldableSupportLevel.available,
+                isFoldable: true,
+                hingeApiPresent: true,
+                regionApiPresent: true,
+                angleUnitVerified: true,
+                strategy: 'native',
+              ),
+            );
+    late List<DisplayFeature> features;
+    await tester.pumpWidget(
+      MediaQuery(
+        data: const MediaQueryData(size: kViewport),
+        child: FoldableProvider(
+          bridgeMode: DisplayFeatureBridgeMode.full,
+          debugData: Stream<FoldableData>.value(native),
+          child: Builder(
+            builder: (BuildContext context) {
+              features = MediaQuery.of(context).displayFeatures;
+              return const SizedBox();
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(
+      DuoMediaQuery.of(tester.element(find.byType(SizedBox))).regions,
+      hasLength(1),
+    );
+    expect(features, isEmpty);
   });
 
   group('FoldableProvider on the web', () {

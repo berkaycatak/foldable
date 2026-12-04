@@ -39,6 +39,9 @@ abstract class FoldablePlatform extends PlatformInterface {
 
   /// A broadcast stream of state changes.
   ///
+  /// On the web the stream stays open while either browser API exists, since
+  /// a browser cannot tell that there is no hinge.
+  ///
   /// On a device without a hinge the stream completes without emitting, so
   /// listeners receive `onDone` rather than hanging forever.
   Stream<FoldableData> get events {

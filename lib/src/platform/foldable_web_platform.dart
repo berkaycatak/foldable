@@ -60,7 +60,8 @@ abstract class WebFoldSource {
 /// A browser cannot say whether the device has a hinge: a foldable lying flat
 /// reports one segment and the `continuous` posture, as a laptop does. The
 /// device counts as foldable from the first fold it reports, and the event
-/// stream stays open while either API exists.
+/// stream stays open while either API exists. With neither, it closes without
+/// emitting.
 class WebFoldable extends FoldablePlatform {
   /// Creates a web platform reading from [source].
   WebFoldable(this.source, {this.settleDelay = defaultSettleDelay});
@@ -71,20 +72,36 @@ class WebFoldable extends FoldablePlatform {
   /// The browser state this platform reads.
   final WebFoldSource source;
 
-  /// How long after a change the state is read once more.
+  /// How long after the last change the state is read once more.
   ///
-  /// Safari may still report the previous segments when it first announces
-  /// a change, so a change is read straight away and again after this delay.
+  /// Each change is read straight away, and again once no further change has
+  /// arrived for this long.
   final Duration settleDelay;
 
   bool _foldSeen = false;
   Stream<FoldableData>? _events;
 
   @override
-  Future<FoldableData> getSnapshot() async => _read();
+  Future<FoldableData> getSnapshot() async =>
+      _read() ?? FoldableData.unsupported;
 
-  FoldableData _read() {
-    final FoldableData data = decode(source.read(), foldSeen: _foldSeen);
+  /// Reads the browser state, or `null` when reading it throws.
+  FoldableData? _read() {
+    final WebFoldReading reading;
+    try {
+      reading = source.read();
+    } catch (error, stack) {
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: error,
+          stack: stack,
+          library: 'foldable',
+          context: ErrorDescription('while reading the browser fold state'),
+        ),
+      );
+      return null;
+    }
+    final FoldableData data = decode(reading, foldSeen: _foldSeen);
     _foldSeen = data.isFoldable;
     return data;
   }
@@ -131,12 +148,13 @@ class WebFoldable extends FoldablePlatform {
   }
 
   /// The fold between two segments, or `null` unless there are exactly two
-  /// that do not overlap.
+  /// with the second right of or below the first.
   ///
   /// The segments are side by side when the second starts at or right of the
   /// first's right edge, and stacked when it starts at or below the first's
-  /// bottom edge. The gap between them is the division's width, which is zero
-  /// for a fold in a flexible screen.
+  /// bottom edge. The gap between them becomes the division's width when they
+  /// are side by side and its height when they are stacked; it is zero for a
+  /// fold in a flexible screen.
   @visibleForTesting
   static ReservedRegion? divisionBetween(List<Rect> segments) {
     if (segments.length != 2) return null;
@@ -161,6 +179,10 @@ class WebFoldable extends FoldablePlatform {
         second.top,
       );
     } else {
+      debugPrint(
+        'foldable: ignoring viewport segments that overlap or are out of '
+        'order: $segments',
+      );
       return null;
     }
 
@@ -182,17 +204,18 @@ class WebFoldable extends FoldablePlatform {
 
     void emit() {
       if (controller.isClosed) return;
-      final FoldableData data = _read();
-      if (data == last) return;
+      final FoldableData? data = _read();
+      if (data == null || data == last) return;
       last = data;
       controller.add(data);
     }
 
     controller = StreamController<FoldableData>.broadcast(
       onListen: () {
-        final FoldableData first = _read();
-        if (first.capabilities.supportLevel ==
-            FoldableSupportLevel.unsupported) {
+        final FoldableData? first = _read();
+        if (first == null ||
+            first.capabilities.supportLevel ==
+                FoldableSupportLevel.unsupported) {
           controller.close();
           return;
         }
@@ -209,8 +232,11 @@ class WebFoldable extends FoldablePlatform {
         settle?.cancel();
         settle = null;
         last = null;
-        await subscription?.cancel();
+        // Cleared before awaiting, so a listener arriving during the await
+        // keeps its own subscription.
+        final StreamSubscription<void>? cancelled = subscription;
         subscription = null;
+        await cancelled?.cancel();
       },
     );
 
@@ -226,7 +252,12 @@ class WebFoldable extends FoldablePlatform {
 
   @override
   Future<Map<String, Object?>> debugDumpNativeApi() async {
-    final WebFoldReading reading = source.read();
+    final WebFoldReading reading;
+    try {
+      reading = source.read();
+    } catch (error) {
+      return <String, Object?>{'error': error.toString()};
+    }
     return <String, Object?>{
       'viewportSegments': reading.hasViewportSegments,
       'devicePosture': reading.hasDevicePosture,

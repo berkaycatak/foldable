@@ -19,7 +19,8 @@ its hinge APIs arrive in the iOS 27.1 SDK.
 Flutter does not populate `MediaQuery.displayFeatures` on iOS. `dart:ui` states
 outright that display features are *"populated only on Android"*, so none of
 this information reaches a Flutter app running on iPhone Duo. This package
-bridges it over a platform channel.
+bridges it over a platform channel. It also reads the fold in a browser; see
+[Web](#web).
 
 ![The example app on the iPhone Duo simulator: the hinge angle counts up from 0 degrees while the device is unfolded, the posture changes from closed to fullyOpen, and the size class switches from compact to regular](https://raw.githubusercontent.com/berkaycatak/foldable/main/doc/demo.gif)
 
@@ -68,8 +69,8 @@ if (await Foldable.isFoldable) {
 On any device that is not an iPhone Duo, `isFoldable` is `false` and every
 stream completes without emitting, so a `StreamBuilder` lands on
 `ConnectionState.done` rather than waiting forever. The web is the exception:
-a browser cannot tell that there is no fold, so the streams stay open. See
-[Web](#web).
+while the browser has either fold API, `changes` and `hingeStatusStream` stay
+open. See [Web](#web).
 
 Inside the widget tree, wrap once and read anywhere below:
 
@@ -168,9 +169,8 @@ split your layout by accident:
 
 - A zero-width region is never published. Combined with `postureHalfOpened` it
   would still satisfy `avoidBounds` and split the screen with *no visible
-  fold*. The one exception is the web, where the browser reports a fold in a
-  flexible screen with no gap: there a zero-width fold is real, and `full`
-  publishes it, as Flutter does for the same fold on Android.
+  fold*. The exception is the web, where the browser reports a fold in a
+  flexible screen with no gap: there `full` publishes the zero-width fold.
 - Inactive regions are never published.
 - A fold is only published while the hinge reads `partiallyOpen`. The region's
   `isActive` flag lags the hinge, and right after the device is laid flat it
@@ -273,27 +273,19 @@ the fold there too.
   them. A fold in a flexible screen is reported with no gap, so the division
   is zero wide.
 - The posture `folded` reads as `partiallyOpen`, `continuous` as `fullyOpen`.
-  Without the Device Posture API, a split viewport reads as `partiallyOpen`.
-  There is no `closed` on the web.
+  Without the Device Posture API, two segments read as `partiallyOpen` and one
+  as `unknown`. There is no `closed` on the web.
 - The hinge angle is not exposed to the web, so `angleDegrees` is always
-  `null` and `hingeAngleStream` never emits.
-- A browser cannot tell a foldable lying flat from a laptop, so `isFoldable`
-  turns `true` at the first fold the browser reports and stays `true`. Until
-  then `supportLevel` is `availableNoHinge`, and the event stream stays open
-  while either API exists. Only the Viewport Segments API is needed for the
-  fold; with neither API, it is `unsupported`.
+  `null` and `hingeAngleStream` completes without emitting.
+- `isFoldable` turns `true` at the first fold the browser reports and stays
+  `true`. Until then `supportLevel` is `availableNoHinge`. Only the Viewport
+  Segments API is needed for the fold; with neither API, `supportLevel` is
+  `unsupported` and `changes` completes without emitting. With either, it
+  stays open.
 - Segments are in CSS pixels, measured from the window's left and top edges
   whatever the text direction. They match Flutter's logical pixels when the
   Flutter view fills the window.
-- Each change is read again 250 ms later: Safari can announce a posture change
-  before it updates the segments.
-
-Measured in Safari 27.1 on the iPhone Duo simulator, where both APIs sit behind
-Safari feature flags (*Device Posture API* and *Viewport Segments API*): the
-book pose gives two segments side by side split at 476 of 951pt with no gap,
-tabletop gives two stacked segments, and flat and closed give one segment.
-Chrome on Android foldables implements the same specifications but has not been
-tested with this package.
+- Each change is read straight away, and again 250 ms after the last change.
 
 ## Verified against the iPhone Duo simulator
 
@@ -326,6 +318,12 @@ the iPhone Duo simulator, running both code paths:
 Closing the device works too: the app moves to the cover display, reports
 `closed` at 0 degrees and switches to compact width. What a simulator cannot
 show is how that transition behaves on real hardware.
+
+In Safari 27.1 on the same simulator, both web APIs sit behind feature flags
+(*Device Posture API* and *Viewport Segments API*). The book pose gives two
+segments side by side, split at 476 of 951pt with no gap; tabletop gives two
+stacked segments; flat and closed give one segment. Chrome on Android foldables
+implements the same specifications but has not been tested with this package.
 
 ## Scope
 

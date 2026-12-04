@@ -105,8 +105,11 @@ class MethodChannelFoldable extends FoldablePlatform {
         unawaited(start());
       },
       onCancel: () async {
-        await subscription?.cancel();
+        // Cleared before awaiting, so a listener arriving during the await
+        // keeps its own subscription.
+        final StreamSubscription<dynamic>? cancelled = subscription;
         subscription = null;
+        await cancelled?.cancel();
       },
     );
 

@@ -10,10 +10,12 @@ enum FoldableSupportLevel {
   /// The hinge APIs exist, but this device has no hinge. Apple reports
   /// `context.hinge == nil`.
   ///
-  /// On the web, the browser has the APIs but has not reported a fold yet.
+  /// On the web, the browser has either API but has not reported a fold yet.
   availableNoHinge('availableNoHinge'),
 
   /// The hinge APIs exist and this device has a hinge.
+  ///
+  /// On the web, the browser has reported a fold since the page loaded.
   available('available'),
 
   /// The native side did not answer.
@@ -51,8 +53,9 @@ class FoldableCapabilities {
     required this.strategy,
   });
 
-  /// Everything off. The value used on non-iOS platforms, on older iOS
-  /// versions, and whenever the plugin is not reachable.
+  /// Everything off. The value used on platforms other than iOS and the web,
+  /// on older iOS versions, in browsers without either fold API, and whenever
+  /// the plugin is not reachable.
   static const FoldableCapabilities unsupported = FoldableCapabilities(
     supportLevel: FoldableSupportLevel.unsupported,
     isFoldable: false,
@@ -89,7 +92,8 @@ class FoldableCapabilities {
   /// hardware. While `false`, treat the angle as approximate.
   final bool angleUnitVerified;
 
-  /// Which native resolution strategy produced the readings, for diagnostics.
+  /// Which strategy produced the readings, for diagnostics: the native
+  /// resolution path on iOS, [viewportSegmentsStrategy] on the web.
   final String strategy;
 
   @override
