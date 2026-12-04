@@ -57,6 +57,46 @@ class FakeFoldSource implements WebFoldSource {
 }
 
 void main() {
+  group('divisionBetween', () {
+    test('side by side', () {
+      expect(
+        WebFoldable.divisionBetween(kBook)!.bounds,
+        const Rect.fromLTRB(476, 0, 476, 669),
+      );
+    });
+
+    test('stacked', () {
+      expect(
+        WebFoldable.divisionBetween(kTabletop)!.bounds,
+        const Rect.fromLTRB(0, 334, 951, 334),
+      );
+    });
+
+    test('a hinge gap becomes the width', () {
+      expect(
+        WebFoldable.divisionBetween(const <Rect>[
+          Rect.fromLTWH(0, 0, 400, 669),
+          Rect.fromLTWH(440, 0, 400, 669),
+        ])!.bounds,
+        const Rect.fromLTRB(400, 0, 440, 669),
+      );
+    });
+
+    test('one segment has no division', () {
+      expect(WebFoldable.divisionBetween(kFlat), isNull);
+    });
+
+    test('overlapping segments have no division', () {
+      expect(
+        WebFoldable.divisionBetween(const <Rect>[
+          Rect.fromLTWH(0, 0, 500, 669),
+          Rect.fromLTWH(450, 0, 501, 669),
+        ]),
+        isNull,
+      );
+    });
+  });
+
   group('decode', () {
     test('without either API the platform is unsupported', () {
       expect(
@@ -157,6 +197,33 @@ void main() {
       );
 
       expect(data.regions, isEmpty);
+    });
+
+    test('two segments with the continuous posture read as flat', () {
+      final FoldableData data = WebFoldable.decode(
+        reading(segments: kBook, posture: 'continuous'),
+      );
+
+      expect(data.status, HingeStatus.fullyOpen);
+      expect(data.regions, hasLength(1));
+      expect(
+        DisplayFeatureBridge.build(
+          mode: DisplayFeatureBridgeMode.full,
+          regions: data.regions,
+          status: data.status,
+          allowZeroWidthDivisions: true,
+        ),
+        isEmpty,
+      );
+    });
+
+    test('only the Viewport Segments API is needed', () {
+      final FoldableData data = WebFoldable.decode(
+        reading(segments: kBook, posture: null),
+      );
+
+      expect(data.capabilities.supportLevel, FoldableSupportLevel.available);
+      expect(data.status, HingeStatus.partiallyOpen);
     });
 
     test('an unknown posture is unknown', () {

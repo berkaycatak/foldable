@@ -280,8 +280,10 @@ the fold there too.
 - A browser cannot tell a foldable lying flat from a laptop, so `isFoldable`
   turns `true` at the first fold the browser reports and stays `true`. Until
   then `supportLevel` is `availableNoHinge`, and the event stream stays open
-  while either API exists. Without both, it is `unsupported`.
-- Segments are in CSS pixels, which match Flutter's logical pixels when the
+  while either API exists. Only the Viewport Segments API is needed for the
+  fold; with neither API, it is `unsupported`.
+- Segments are in CSS pixels, measured from the window's left and top edges
+  whatever the text direction. They match Flutter's logical pixels when the
   Flutter view fills the window.
 - Each change is read again 250 ms later: Safari can announce a posture change
   before it updates the segments.

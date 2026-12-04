@@ -99,7 +99,7 @@ class WebFoldable extends FoldablePlatform {
       return FoldableData.unsupported;
     }
 
-    final ReservedRegion? division = _division(reading.segments);
+    final ReservedRegion? division = divisionBetween(reading.segments);
     final HingeStatus status = switch (reading.posture) {
       'folded' => HingeStatus.partiallyOpen,
       'continuous' => HingeStatus.fullyOpen,
@@ -130,11 +130,15 @@ class WebFoldable extends FoldablePlatform {
     );
   }
 
-  /// The fold between two segments, or `null` unless there are exactly two.
+  /// The fold between two segments, or `null` unless there are exactly two
+  /// that do not overlap.
   ///
-  /// The browser reports no gap for a fold in a flexible screen, so the
-  /// division is then zero wide.
-  static ReservedRegion? _division(List<Rect> segments) {
+  /// The segments are side by side when the second starts at or right of the
+  /// first's right edge, and stacked when it starts at or below the first's
+  /// bottom edge. The gap between them is the division's width, which is zero
+  /// for a fold in a flexible screen.
+  @visibleForTesting
+  static ReservedRegion? divisionBetween(List<Rect> segments) {
     if (segments.length != 2) return null;
     final Rect first = segments[0];
     final Rect second = segments[1];
