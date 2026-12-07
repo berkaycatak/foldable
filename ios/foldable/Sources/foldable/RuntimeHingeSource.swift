@@ -96,7 +96,7 @@ final class RuntimeHingeSource: NSObject, HingeSource {
 
   // MARK: - Reading an update
 
-  private func handle(_ update: AnyObject?) {
+  func handle(_ update: AnyObject?) {
     guard let update = update as? NSObject else { return }
 
     // A nil hinge means this device has none, or the interaction left a
@@ -104,6 +104,9 @@ final class RuntimeHingeSource: NSObject, HingeSource {
     guard let hinge = ObjCRuntimeSupport.value(from: update, keyPath: "hinge")
       as? NSObject
     else {
+      // A device that has reported a hinge still has one. Swapping the root
+      // view controller sends a nil that the hinge follows a moment later.
+      if knownHasHinge == true { return }
       knownHasHinge = false
       let reading = HingeReading.none
       latest = reading
