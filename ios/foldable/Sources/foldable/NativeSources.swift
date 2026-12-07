@@ -56,6 +56,9 @@
       // A nil hinge means this device has none, or the interaction left a
       // hierarchy that provides hinge updates.
       guard let hinge = update.hinge else {
+        // A device that has reported a hinge still has one. Swapping the root
+        // view controller sends a nil that the hinge follows a moment later.
+        if knownHasHinge == true { return }
         knownHasHinge = false
         latest = HingeReading.none
         onChange?(HingeReading.none)

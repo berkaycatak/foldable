@@ -209,6 +209,7 @@ final class HingeStreamHandler: NSObject, FlutterStreamHandler {
 
     guard FoldableSourceFactory.hingeApiPresent else {
       events(FlutterEndOfEventStream)
+      sink = nil
       return nil
     }
 
@@ -217,6 +218,7 @@ final class HingeStreamHandler: NSObject, FlutterStreamHandler {
       // Already settled as "no hinge": nothing further will ever arrive.
       if hingeSource.hasHinge == false {
         events(FlutterEndOfEventStream)
+        sink = nil
       }
     }
     return nil
@@ -233,6 +235,8 @@ final class HingeStreamHandler: NSObject, FlutterStreamHandler {
     guard let sink = sink else { return }
     let payload = snapshotBuilder(reading)
     let settledWithoutHinge = hingeSource.hasHinge == false
+    // Dart throws on any event sent after the end of the stream.
+    if settledWithoutHinge { self.sink = nil }
     let deliver = {
       sink(payload)
       if settledWithoutHinge { sink(FlutterEndOfEventStream) }
